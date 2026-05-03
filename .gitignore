@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.env
+
+# Project-local state (generated at runtime)
+manifest.csv
+config.json
+*.log
+
+# Encoder outputs sitting beside source files
+*-compressed.mp4
+
+# Temporary frame extraction
+.frames/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Claude Code local state
+.claude/

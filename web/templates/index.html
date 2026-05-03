@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Compress</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0 auto; padding: 20px; max-width: 1100px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #888; margin-bottom: 24px; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 16px; margin-bottom: 16px;
+          background: rgba(0,0,0,0.02); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  input[type=text], input[type=number] { padding: 6px 8px; border: 1px solid #999;
+          border-radius: 4px; font: inherit; min-width: 320px; background: inherit; color: inherit; }
+  button { padding: 8px 14px; border: 1px solid #555; background: #333; color: #fff;
+           border-radius: 4px; cursor: pointer; font: inherit; }
+  button.secondary { background: transparent; color: inherit; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tab { padding: 6px 12px; border: 1px solid #ccc; border-bottom: none;
+         border-radius: 4px 4px 0 0; cursor: pointer; background: rgba(0,0,0,0.04); }
+  .tab.active { background: rgba(0,0,0,0.12); font-weight: 600; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .log { font: 12px/1.4 ui-monospace, Consolas, monospace; background: #111; color: #ddd;
+         border-radius: 4px; padding: 8px; height: 240px; overflow-y: auto; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid #eee; text-align: left;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+  th { background: rgba(0,0,0,0.04); position: sticky; top: 0; }
+  .progress { height: 8px; background: rgba(0,0,0,0.08); border-radius: 4px;
+              overflow: hidden; margin-top: 8px; }
+  .progress > div { height: 100%; background: #4a8; transition: width .3s; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; }
+  .pill.done { background: #cfe9d6; color: #1b5e20; }
+  .pill.failed { background: #f4cfcf; color: #7a1f1f; }
+  .pill.skipped { background: #e3e3e3; color: #444; }
+  .pill.in_progress { background: #fff3c8; color: #66501a; }
+  .muted { color: #888; font-size: 12px; }
+  .author { font-size: 11px; color: #aaa; margin-top: 24px; text-align: right; }
+</style>
+</head>
+<body>
+<h1>Video Compress</h1>
+<p class="sub">Content-aware compression. The classifier proposes; VMAF disposes.</p>
+
+<div class="card">
+  <div class="tabs">
+    <div class="tab active" data-tab="dir">Run from directory</div>
+    <div class="tab" data-tab="csv">Run from CSV</div>
+    <div class="tab" data-tab="plan">Scan &amp; save plan CSV</div>
+  </div>
+
+  <div class="panel active" data-panel="dir">
+    <div class="row">
+      <label>Directory: <input type="text" id="dir-path" placeholder="C:\Users\...\Videos"></label>
+      <label><input type="checkbox" id="dir-recursive" checked> Recursive</label>
+    </div>
+  </div>
+
+  <div class="panel" data-panel="csv">
+    <div class="row">
+      <label>Plan CSV: <input type="text" id="csv-path" placeholder="C:\path\plan.csv"></label>
+    </div>
+    <p class="muted">CSV must have a <code>file_path</code> column. Optional columns: <code>action</code>,
+      <code>crf_override</code>, <code>audio_bitrate_override</code>.</p>
+  </div>
+
+  <div class="panel" data-panel="plan">
+    <div class="row"><label>Source dir: <input type="text" id="plan-dir"></label></div>
+    <div class="row"><label>Output CSV: <input type="text" id="plan-out" placeholder="plan.csv"></label></div>
+    <div class="row">
+      <button id="btn-scan">Scan &amp; write CSV</button>
+      <span id="scan-result" class="muted"></span>
+    </div>
+  </div>
+
+  <hr>
+
+  <div class="row">
+    <label><input type="checkbox" id="use-llm"> Use local LLM (Ollama)</label>
+    <label>Endpoint: <input type="text" id="llm-endpoint" value="http://localhost:11434" style="min-width:200px"></label>
+    <label>Model: <input type="text" id="llm-model" value="qwen2.5vl:3b" style="min-width:160px"></label>
+    <button class="secondary" id="btn-llm-check">Check</button>
+    <span id="llm-status" class="muted"></span>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="vmaf-enabled" checked> VMAF verification</label>
+    <label><input type="checkbox" id="in-place"> Replace originals (in-place)</label>
+    <label><input type="checkbox" id="retry-failed"> Retry previously failed</label>
+  </div>
+  <div class="row">
+    <label>Output dir (optional): <input type="text" id="output-dir" placeholder="(beside source)"></label>
+  </div>
+
+  <div class="row">
+    <button id="btn-start">Start</button>
+    <button class="secondary" id="btn-stop" disabled>Stop</button>
+    <span id="status-text" class="muted"></span>
+  </div>
+  <div class="progress"><div id="progress-bar" style="width:0%"></div></div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <strong>Live log</strong>
+    <span id="current-file" class="muted"></span>
+  </div>
+  <div class="log" id="log"></div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <strong>Manifest</strong>
+    <button class="secondary" id="btn-refresh">Refresh</button>
+  </div>
+  <div style="max-height:340px; overflow:auto;">
+    <table>
+      <thead><tr>
+        <th>File</th><th>Status</th><th>Profile</th><th>CRF</th>
+        <th>VMAF</th><th>Saved %</th><th>Decision</th>
+      </tr></thead>
+      <tbody id="manifest-body">
+        <tr><td colspan="7" class="muted">No data yet. Start a run.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="author">Author: Chanaveer Kadapatti</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pollHandle = null;
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelector('.panel[data-panel="' + t.dataset.tab + '"]').classList.add('active');
+});
+
+$('btn-llm-check').onclick = async () => {
+  $('llm-status').textContent = 'checking...';
+  try {
+    const r = await fetch('/api/llm-check', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({endpoint: $('llm-endpoint').value})
+    });
+    const j = await r.json();
+    $('llm-status').textContent = j.ok ? '✓ reachable' : '✗ not reachable';
+  } catch (e) { $('llm-status').textContent = 'error: ' + e.message; }
+};
+
+$('btn-scan').onclick = async () => {
+  $('scan-result').textContent = 'scanning...';
+  try {
+    const r = await fetch('/api/scan-to-csv', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        dir: $('plan-dir').value,
+        output_csv: $('plan-out').value,
+        recursive: true,
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    $('scan-result').textContent = `Wrote ${j.count} entries to ${j.csv}. Edit, then switch to "Run from CSV".`;
+  } catch (e) {
+    $('scan-result').textContent = 'Error: ' + e.message;
+  }
+};
+
+$('btn-start').onclick = async () => {
+  const activeTab = document.querySelector('.tab.active').dataset.tab;
+  const payload = {
+    use_llm: $('use-llm').checked,
+    llm_endpoint: $('llm-endpoint').value,
+    llm_model: $('llm-model').value,
+    vmaf_enabled: $('vmaf-enabled').checked,
+    in_place: $('in-place').checked,
+    retry_failed: $('retry-failed').checked,
+    output_dir: $('output-dir').value || null,
+  };
+  if (activeTab === 'dir') {
+    payload.dir = $('dir-path').value;
+    payload.recursive = $('dir-recursive').checked;
+  } else if (activeTab === 'csv') {
+    payload.csv = $('csv-path').value;
+  } else {
+    alert('Switch to "Run from directory" or "Run from CSV" to start a job.');
+    return;
+  }
+
+  const r = await fetch('/api/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    alert('Start failed: ' + (j.detail || r.statusText));
+    return;
+  }
+  $('btn-start').disabled = true;
+  $('btn-stop').disabled = false;
+  if (!pollHandle) pollHandle = setInterval(refreshStatus, 1500);
+};
+
+$('btn-stop').onclick = async () => {
+  await fetch('/api/stop', {method: 'POST'});
+  $('btn-stop').disabled = true;
+};
+
+$('btn-refresh').onclick = refreshManifest;
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const j = await r.json();
+    $('current-file').textContent = j.current_file ? ('Current: ' + j.current_file) : '';
+    const total = j.progress.total || 0;
+    const finished = (j.progress.done || 0) + (j.progress.skipped || 0) + (j.progress.failed || 0);
+    const pct = total ? Math.round((finished / total) * 100) : 0;
+    $('progress-bar').style.width = pct + '%';
+    $('status-text').textContent = total
+      ? `${finished}/${total} — done ${j.progress.done}, skipped ${j.progress.skipped}, failed ${j.progress.failed}`
+      : (j.running ? 'starting...' : '');
+    $('log').textContent = (j.log_tail || []).join('\n');
+    $('log').scrollTop = $('log').scrollHeight;
+    if (!j.running) {
+      $('btn-start').disabled = false;
+      $('btn-stop').disabled = true;
+      if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+      refreshManifest();
+    }
+  } catch (e) { /* keep polling */ }
+}
+
+async function refreshManifest() {
+  try {
+    const r = await fetch('/api/manifest');
+    const j = await r.json();
+    const body = $('manifest-body');
+    if (!j.rows || !j.rows.length) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">Empty.</td></tr>';
+      return;
+    }
+    body.innerHTML = j.rows.map(row => {
+      const status = row.status || '';
+      const cls = ['done', 'failed', 'skipped', 'in_progress'].includes(status) ? status : '';
+      const file = (row.input_path || '').split(/[\\\/]/).pop();
+      const profile = (row.content_type || '') + (row.classifier === 'vlm' ? ' 🤖' : '');
+      return `<tr>
+        <td title="${escapeHtml(row.input_path)}">${escapeHtml(file)}</td>
+        <td><span class="pill ${cls}">${escapeHtml(status)}</span></td>
+        <td>${escapeHtml(profile)}</td>
+        <td>${escapeHtml(row.crf || '')}</td>
+        <td>${escapeHtml(row.vmaf_score || '')}</td>
+        <td>${escapeHtml(row.savings_pct || '')}</td>
+        <td>${escapeHtml(row.decision || row.error || '')}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) { /* ignore */ }
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+}
+
+refreshStatus();
+refreshManifest();
+</script>
+</body>
+</html>
